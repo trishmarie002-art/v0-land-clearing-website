@@ -63,7 +63,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
         project_size: formData.projectSize || "Not specified",
         preferred_timeframe: formData.timeframe || "Not specified",
         form_source: "Full Contact Form",
-        landing_page: window.location.pathname,
+        landing_page: window.location.href,
         utm_source: new URLSearchParams(window.location.search).get("utm_source")?.slice(0, 100) || "Not specified",
         utm_campaign: new URLSearchParams(window.location.search).get("utm_campaign")?.slice(0, 100) || "Not specified",
       }
