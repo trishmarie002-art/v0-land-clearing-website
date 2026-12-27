@@ -1,6 +1,7 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useRef } from "react"
+import Script from "next/script"
 import { Phone, Mail, MapPin, Clock, CheckCircle, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { trackLeadEvent } from "@/components/lead-tracking"
@@ -37,6 +38,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
   const [submitted, setSubmitted] = useState(false)
   const [formError, setFormError] = useState("")
 
+  const challenge = useRef<HTMLDivElement>(null)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsSubmitting(true)
@@ -44,7 +46,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
 
     try {
       const accessKey = process.env.NEXT_PUBLIC_WEB3FORMS_KEY || ""
-      if (!accessKey) throw new Error("Quote form configuration missing")
+
       
       const submitData = {
         access_key: accessKey,
@@ -64,7 +66,29 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
         utm_campaign: new URLSearchParams(window.location.search).get("utm_campaign")?.slice(0, 100) || "Not specified",
       }
 
-      const response = await fetch("https://api.web3forms.com/submit", {
+      let hubAccepted = false
+      try {
+        const ts = (window as unknown as { turnstile?: { render: (el: HTMLElement, opts: Record<string, unknown>) => string; execute: (id: string) => void; remove: (id: string) => void } }).turnstile
+        if (!ts || !challenge.current) throw new Error("Spam protection not ready")
+        let widget: string | undefined
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          const token = await new Promise<string>((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error("Verification timed out")), 25000)
+            widget = ts.render(challenge.current!, { sitekey: "0x4AAAAAAHDf8_FQRpfL444j", execution: "execute", appearance: "interaction-only", callback: resolve, "error-callback": () => reject(new Error("Verification failed")), "expired-callback": () => reject(new Error("Verification expired")) })
+            ts.execute(widget)
+          })
+          const { access_key, ...lead } = submitData
+          const hub = await fetch("https://leads.jayswebdesignservices.com/api/submit/jays-dirtwork", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...lead, email: formData.email, "cf-turnstile-response": token }) })
+          const result = await hub.json()
+          hubAccepted = hub.ok && result.ok === true
+        } finally {
+          if (timer) clearTimeout(timer)
+          if (widget !== undefined) ts.remove(widget)
+        }
+      } catch (error) { console.warn("Lead Hub unavailable; using existing quote provider", error) }
+      if (!hubAccepted && !accessKey) throw new Error("Quote form configuration missing")
+      const response = hubAccepted ? null : await fetch("https://api.web3forms.com/submit", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -72,7 +96,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
         body: JSON.stringify(submitData),
       })
 
-      const result = await response.json()
+      const result = response ? await response.json() : { success: true }
 
       if (result.success) {
         trackLeadEvent("lead_form_submit_success", { service: formData.service || "Other", form_location: "full_contact_form" })
@@ -107,6 +131,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
 
   return (
     <section id="contact" className="py-20 md:py-28 bg-background">
+      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" />
       <div className="container mx-auto px-4">
         {/* Section Header */}
         <div className="text-center mb-16 animate-on-scroll fade-in">
@@ -280,6 +305,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
                     />
                   </div>
 
+                  <div ref={challenge} />
                   <Button 
                     type="submit" 
                     disabled={isSubmitting}
