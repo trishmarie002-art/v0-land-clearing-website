@@ -37,12 +37,14 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [formError, setFormError] = useState("")
+  const [hubNotice, setHubNotice] = useState("")
 
   const challenge = useRef<HTMLDivElement>(null)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsSubmitting(true)
     setFormError("")
+    setHubNotice("")
 
     try {
       const accessKey = process.env.NEXT_PUBLIC_WEB3FORMS_KEY || ""
@@ -82,11 +84,12 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
           const hub = await fetch("https://leads.jayswebdesignservices.com/api/submit/jays-dirtwork", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...lead, email: formData.email, "cf-turnstile-response": token }) })
           const result = await hub.json()
           hubAccepted = hub.ok && result.ok === true
+          if (!hubAccepted) throw new Error(result.error || `Lead Hub HTTP ${hub.status}`)
         } finally {
           if (timer) clearTimeout(timer)
           if (widget !== undefined) ts.remove(widget)
         }
-      } catch (error) { console.warn("Lead Hub unavailable; using existing quote provider", error) }
+      } catch (error) { console.warn("Lead Hub unavailable; using existing quote provider", error); setHubNotice(error instanceof Error ? error.message : "Connection failed") }
       if (!hubAccepted && !accessKey) throw new Error("Quote form configuration missing")
       const response = hubAccepted ? null : await fetch("https://api.web3forms.com/submit", {
         method: "POST",
@@ -160,6 +163,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
                     <CheckCircle className="w-8 h-8 text-green-500" />
                   </div>
                   <h4 className="text-xl font-bold text-foreground mb-2">Message Sent Successfully!</h4>
+                  {hubNotice && <p className="text-sm text-amber-500">Backup delivery used. Lead Hub: {hubNotice}</p>}
                   <p className="text-foreground/70 mb-6">
                     Thank you for contacting us. We&apos;ll reach out using the contact information you provided.
                   </p>
@@ -176,6 +180,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
                   {formError && (
                     <div role="alert" className="rounded-lg border border-red-500/50 bg-red-500/10 p-4 text-sm">
                       <p>{formError}</p>
+                      {hubNotice && <p className="text-sm">Lead Hub: {hubNotice}</p>}
                       <div className="mt-2 flex gap-4 font-semibold">
                         <a href="tel:+12108914174" className="underline">Call now</a>
                         <a href="sms:+12108914174" className="underline">Text us</a>
