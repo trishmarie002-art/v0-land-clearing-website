@@ -44,7 +44,7 @@ export function HeroQuoteForm({ city, variant = "hero" }: { city?: string; varia
           form_source: formSource,
           project_size: projectSize || "Not specified",
           preferred_timeframe: timeframe || "Not specified",
-          landing_page: window.location.pathname,
+          landing_page: window.location.href,
           utm_source: new URLSearchParams(window.location.search).get("utm_source")?.slice(0, 100) || "Not specified",
           utm_campaign: new URLSearchParams(window.location.search).get("utm_campaign")?.slice(0, 100) || "Not specified",
       }
