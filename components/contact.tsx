@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useRef } from "react"
+import { useState } from "react"
 import Script from "next/script"
+import { useLeadCaptcha } from "@/components/use-lead-captcha"
 import { Phone, Mail, MapPin, Clock, CheckCircle, Send } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { trackLeadEvent } from "@/components/lead-tracking"
@@ -39,7 +40,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
   const [formError, setFormError] = useState("")
   const [hubNotice, setHubNotice] = useState("")
 
-  const challenge = useRef<HTMLDivElement>(null)
+  const { challenge, mountCaptcha, getToken, resetCaptcha } = useLeadCaptcha()
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsSubmitting(true)
@@ -70,24 +71,15 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
 
       let hubAccepted = false
       try {
-        const ts = (window as unknown as { turnstile?: { render: (el: HTMLElement, opts: Record<string, unknown>) => string; execute: (id: string) => void; remove: (id: string) => void } }).turnstile
-        if (!ts || !challenge.current) throw new Error("Spam protection not ready")
-        let widget: string | undefined
-        let timer: ReturnType<typeof setTimeout> | undefined
         try {
-          const token = await new Promise<string>((resolve, reject) => {
-            timer = setTimeout(() => reject(new Error("Verification timed out")), 25000)
-            widget = ts.render(challenge.current!, { sitekey: "0x4AAAAAAHDf8_FQRpfL444j", execution: "execute", appearance: "interaction-only", callback: resolve, "error-callback": () => reject(new Error("Verification failed")), "expired-callback": () => reject(new Error("Verification expired")) })
-            ts.execute(widget)
-          })
+          const token = await getToken()
           const { access_key, ...lead } = submitData
           const hub = await fetch("https://leads.jayswebdesignservices.com/api/submit/jays-dirtwork", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...lead, email: formData.email, "cf-turnstile-response": token }) })
           const result = await hub.json()
           hubAccepted = hub.ok && result.ok === true
           if (!hubAccepted) throw new Error(result.error || `Lead Hub HTTP ${hub.status}`)
         } finally {
-          if (timer) clearTimeout(timer)
-          if (widget !== undefined) ts.remove(widget)
+          resetCaptcha()
         }
       } catch (error) { console.warn("Lead Hub unavailable; using existing quote provider", error); setHubNotice(error instanceof Error ? error.message : "Connection failed") }
       if (!hubAccepted && !accessKey) throw new Error("Quote form configuration missing")
@@ -134,7 +126,7 @@ export function Contact({ hideProjectQuestions = false }: { hideProjectQuestions
 
   return (
     <section id="contact" className="py-20 md:py-28 bg-background">
-      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" />
+      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" onReady={mountCaptcha} />
       <div className="container mx-auto px-4">
         {/* Section Header */}
         <div className="text-center mb-16 animate-on-scroll fade-in">

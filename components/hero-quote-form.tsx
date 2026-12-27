@@ -1,7 +1,8 @@
 "use client"
 
-import { useState, useRef, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 import Script from "next/script"
+import { useLeadCaptcha } from "@/components/use-lead-captcha"
 import { CheckCircle2, Send } from "lucide-react"
 import { trackLeadEvent } from "@/components/lead-tracking"
 
@@ -22,7 +23,7 @@ export function HeroQuoteForm({ city, variant = "hero" }: { city?: string; varia
   const [sent, setSent] = useState(false)
   const [error, setError] = useState("")
 
-  const challenge = useRef<HTMLDivElement>(null)
+  const { challenge, mountCaptcha, getToken, resetCaptcha } = useLeadCaptcha()
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (loading) return
@@ -50,24 +51,15 @@ export function HeroQuoteForm({ city, variant = "hero" }: { city?: string; varia
       }
       let accepted = false
       try {
-        const ts = (window as unknown as { turnstile?: { render: (el: HTMLElement, opts: Record<string, unknown>) => string; execute: (id: string) => void; remove: (id: string) => void } }).turnstile
-        if (!ts || !challenge.current) throw new Error("Spam protection not ready")
-        let widget: string | undefined
-        let timer: ReturnType<typeof setTimeout> | undefined
         try {
-          const token = await new Promise<string>((resolve, reject) => {
-            timer = setTimeout(() => reject(new Error("Verification timed out")), 25000)
-            widget = ts.render(challenge.current!, { sitekey: "0x4AAAAAAHDf8_FQRpfL444j", execution: "execute", appearance: "interaction-only", callback: resolve, "error-callback": () => reject(new Error("Verification failed")), "expired-callback": () => reject(new Error("Verification expired")) })
-            ts.execute(widget)
-          })
+          const token = await getToken()
           const { access_key, ...lead } = payload
           const response = await fetch("https://leads.jayswebdesignservices.com/api/submit/jays-dirtwork", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...lead, email: "", "cf-turnstile-response": token }) })
           const result = await response.json()
           accepted = response.ok && result.ok === true
           if (!accepted) throw new Error(result.error || "Lead Hub rejected request")
         } finally {
-          if (timer) clearTimeout(timer)
-          if (widget !== undefined) ts.remove(widget)
+          resetCaptcha()
         }
       } catch (err) { console.warn("Lead Hub fallback", err) }
       if (!accepted) {
@@ -90,7 +82,7 @@ export function HeroQuoteForm({ city, variant = "hero" }: { city?: string; varia
   const input = "w-full min-w-0 rounded-md border border-white/20 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-yellow-400"
   return (
     <div className="w-full rounded-xl border border-yellow-400/50 bg-zinc-950/95 p-5 xl:p-6 text-left text-white shadow-2xl">
-      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" />
+      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" onReady={mountCaptcha} />
       {sent ? (
         <div role="status" className="flex min-h-72 flex-col items-center justify-center gap-4 text-center">
           <CheckCircle2 className="h-12 w-12 text-yellow-400" />
