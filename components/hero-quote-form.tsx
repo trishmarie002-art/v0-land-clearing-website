@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useState, useRef, type FormEvent } from "react"
+import Script from "next/script"
 import { CheckCircle2, Send } from "lucide-react"
 import { trackLeadEvent } from "@/components/lead-tracking"
 
@@ -21,6 +22,7 @@ export function HeroQuoteForm({ city, variant = "hero" }: { city?: string; varia
   const [sent, setSent] = useState(false)
   const [error, setError] = useState("")
 
+  const challenge = useRef<HTMLDivElement>(null)
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (loading) return
@@ -29,11 +31,7 @@ export function HeroQuoteForm({ city, variant = "hero" }: { city?: string; varia
 
     try {
       const accessKey = process.env.NEXT_PUBLIC_WEB3FORMS_KEY
-      if (!accessKey) throw new Error("Missing form configuration")
-      const response = await fetch("https://api.web3forms.com/submit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const payload = {
           access_key: accessKey,
           subject: `New ${formSource} - ${service || "Land Clearing"}`,
           from_name: "Jay's Land Clearing Website",
@@ -49,11 +47,35 @@ export function HeroQuoteForm({ city, variant = "hero" }: { city?: string; varia
           landing_page: window.location.pathname,
           utm_source: new URLSearchParams(window.location.search).get("utm_source")?.slice(0, 100) || "Not specified",
           utm_campaign: new URLSearchParams(window.location.search).get("utm_campaign")?.slice(0, 100) || "Not specified",
-        }),
-      })
-      if (!response.ok) throw new Error("Quote service unavailable")
-      const result = await response.json()
-      if (!result.success) throw new Error("Quote service rejected submission")
+      }
+      let accepted = false
+      try {
+        const ts = (window as unknown as { turnstile?: { render: (el: HTMLElement, opts: Record<string, unknown>) => string; execute: (id: string) => void; remove: (id: string) => void } }).turnstile
+        if (!ts || !challenge.current) throw new Error("Spam protection not ready")
+        let widget: string | undefined
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          const token = await new Promise<string>((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error("Verification timed out")), 25000)
+            widget = ts.render(challenge.current!, { sitekey: "0x4AAAAAAHDf8_FQRpfL444j", execution: "execute", appearance: "interaction-only", callback: resolve, "error-callback": () => reject(new Error("Verification failed")), "expired-callback": () => reject(new Error("Verification expired")) })
+            ts.execute(widget)
+          })
+          const { access_key, ...lead } = payload
+          const response = await fetch("https://leads.jayswebdesignservices.com/api/submit/jays-dirtwork", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...lead, email: "", "cf-turnstile-response": token }) })
+          const result = await response.json()
+          accepted = response.ok && result.ok === true
+          if (!accepted) throw new Error(result.error || "Lead Hub rejected request")
+        } finally {
+          if (timer) clearTimeout(timer)
+          if (widget !== undefined) ts.remove(widget)
+        }
+      } catch (err) { console.warn("Lead Hub fallback", err) }
+      if (!accepted) {
+        if (!accessKey) throw new Error("Missing backup configuration")
+        const response = await fetch("https://api.web3forms.com/submit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+        const result = await response.json()
+        if (!response.ok || !result.success) throw new Error("Quote service rejected submission")
+      }
       trackLeadEvent("lead_form_submit_success", { service, form_location: trackingLocation })
       setSent(true)
     } catch (err) {
@@ -68,6 +90,7 @@ export function HeroQuoteForm({ city, variant = "hero" }: { city?: string; varia
   const input = "w-full min-w-0 rounded-md border border-white/20 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-yellow-400"
   return (
     <div className="w-full rounded-xl border border-yellow-400/50 bg-zinc-950/95 p-5 xl:p-6 text-left text-white shadow-2xl">
+      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" />
       {sent ? (
         <div role="status" className="flex min-h-72 flex-col items-center justify-center gap-4 text-center">
           <CheckCircle2 className="h-12 w-12 text-yellow-400" />
@@ -135,6 +158,7 @@ export function HeroQuoteForm({ city, variant = "hero" }: { city?: string; varia
               <textarea id={`${idPrefix}-details`} rows={2} maxLength={1500} className={input} value={details} onChange={e => setDetails(e.target.value)} placeholder="Approximate acreage or what you need cleared..." />
             </div>
             {error && <p role="alert" className="text-sm text-red-300">{error} <a href="tel:+12108914174" className="font-semibold underline">Call now</a></p>}
+            <div ref={challenge} />
             <button type="submit" disabled={loading} className="flex w-full items-center justify-center gap-2 rounded-md bg-yellow-400 px-4 py-3 font-bold uppercase text-black transition-colors hover:bg-yellow-300 disabled:cursor-wait disabled:opacity-60">
               <Send className="h-4 w-4" />{loading ? "Sending..." : "Request My Free Quote"}
             </button>
